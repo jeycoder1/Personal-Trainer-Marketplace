@@ -68,3 +68,76 @@
   { trainer-id: uint, date: uint }
   { available: bool, booked-hours: uint }
 )
+
+(define-public (register-trainer 
+                (name (string-ascii 50)) 
+                (specialization (string-ascii 100)) 
+                (experience-years uint) 
+                (hourly-rate uint))
+  (let
+    (
+      (trainer-id (+ (var-get trainer-counter) u1))
+      (existing-trainer (map-get? trainer-profiles { trainer: tx-sender }))
+    )
+    (asserts! (is-none existing-trainer) ERR_TRAINER_EXISTS)
+    (asserts! (and (> experience-years u0) (<= experience-years u50)) ERR_UNAUTHORIZED)
+    (asserts! (and (> hourly-rate u1000000) (<= hourly-rate u50000000)) ERR_UNAUTHORIZED) ;; 1-50 STX per hour
+    
+    (var-set trainer-counter trainer-id)
+    
+    (map-set trainers
+      { trainer-id: trainer-id }
+      {
+        trainer: tx-sender,
+        name: name,
+        specialization: specialization,
+        experience-years: experience-years,
+        hourly-rate: hourly-rate,
+        total-sessions: u0,
+        total-earnings: u0,
+        average-rating: u0,
+        rating-count: u0,
+        active: true
+      }
+    )
+    
+    (map-set trainer-profiles
+      { trainer: tx-sender }
+      { trainer-id: trainer-id }
+    )
+    
+    (ok trainer-id)
+  )
+)
+
+(define-public (update-trainer-rate (new-hourly-rate uint))
+  (let
+    (
+      (trainer-profile (unwrap! (map-get? trainer-profiles { trainer: tx-sender }) ERR_TRAINER_NOT_FOUND))
+      (trainer-id (get trainer-id trainer-profile))
+      (trainer (unwrap! (map-get? trainers { trainer-id: trainer-id }) ERR_TRAINER_NOT_FOUND))
+    )
+    (asserts! (and (> new-hourly-rate u1000000) (<= new-hourly-rate u50000000)) ERR_UNAUTHORIZED)
+    
+    (map-set trainers
+      { trainer-id: trainer-id }
+      (merge trainer { hourly-rate: new-hourly-rate })
+    )
+    (ok true)
+  )
+)
+
+(define-public (toggle-trainer-availability (trainer-id uint))
+  (let
+    (
+      (trainer (unwrap! (map-get? trainers { trainer-id: trainer-id }) ERR_TRAINER_NOT_FOUND))
+    )
+    (asserts! (is-eq tx-sender (get trainer trainer)) ERR_UNAUTHORIZED)
+    
+    (map-set trainers
+      { trainer-id: trainer-id }
+      (merge trainer { active: (not (get active trainer)) })
+    )
+    (ok (not (get active trainer)))
+  )
+)
