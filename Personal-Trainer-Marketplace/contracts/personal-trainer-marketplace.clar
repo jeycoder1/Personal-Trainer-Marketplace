@@ -153,7 +153,7 @@
     )
     (asserts! (get active trainer) ERR_UNAUTHORIZED)
     (asserts! (and (> duration-hours u0) (<= duration-hours u8)) ERR_UNAUTHORIZED)
-    (asserts! (> session-date block-height) ERR_UNAUTHORIZED)
+    (asserts! (> session-date stacks-block-height) ERR_UNAUTHORIZED)
     
     (try! (stx-transfer? total-cost tx-sender (as-contract tx-sender)))
     
@@ -187,7 +187,7 @@
       (trainer (unwrap! (map-get? trainers { trainer-id: (get trainer-id booking) }) ERR_TRAINER_NOT_FOUND))
     )
     (asserts! (is-eq tx-sender (get trainer trainer)) ERR_UNAUTHORIZED)
-    (asserts! (>= block-height (get session-date booking)) ERR_UNAUTHORIZED)
+    (asserts! (>= stacks-block-height (get session-date booking)) ERR_UNAUTHORIZED)
     (asserts! (not (get completed booking)) ERR_SESSION_NOT_COMPLETED)
     
     (map-set bookings
@@ -236,7 +236,7 @@
           rating: rating,
           review: review,
           rated-by: tx-sender,
-          rating-date: block-height
+          rating-date: stacks-block-height
         }
       )
       
