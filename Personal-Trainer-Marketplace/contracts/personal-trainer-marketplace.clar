@@ -141,3 +141,73 @@
     (ok (not (get active trainer)))
   )
 )
+
+(define-public (book-session (trainer-id uint) (session-date uint) (duration-hours uint))
+  (let
+    (
+      (trainer (unwrap! (map-get? trainers { trainer-id: trainer-id }) ERR_TRAINER_NOT_FOUND))
+      (booking-id (+ (var-get booking-counter) u1))
+      (total-cost (* (get hourly-rate trainer) duration-hours))
+      (platform-fee (/ (* total-cost PLATFORM_FEE_PERCENT) u100))
+      (trainer-payment (- total-cost platform-fee))
+    )
+    (asserts! (get active trainer) ERR_UNAUTHORIZED)
+    (asserts! (and (> duration-hours u0) (<= duration-hours u8)) ERR_UNAUTHORIZED)
+    (asserts! (> session-date block-height) ERR_UNAUTHORIZED)
+    
+    (try! (stx-transfer? total-cost tx-sender (as-contract tx-sender)))
+    
+    (var-set booking-counter booking-id)
+    (var-set platform-revenue (+ (var-get platform-revenue) platform-fee))
+    
+    (map-set bookings
+      { booking-id: booking-id }
+      {
+        trainer-id: trainer-id,
+        client: tx-sender,
+        session-date: session-date,
+        duration-hours: duration-hours,
+        total-cost: total-cost,
+        platform-fee: platform-fee,
+        trainer-payment: trainer-payment,
+        status: "confirmed",
+        completed: false,
+        rated: false
+      }
+    )
+    
+    (ok booking-id)
+  )
+)
+
+(define-public (complete-session (booking-id uint))
+  (let
+    (
+      (booking (unwrap! (map-get? bookings { booking-id: booking-id }) ERR_BOOKING_NOT_FOUND))
+      (trainer (unwrap! (map-get? trainers { trainer-id: (get trainer-id booking) }) ERR_TRAINER_NOT_FOUND))
+    )
+    (asserts! (is-eq tx-sender (get trainer trainer)) ERR_UNAUTHORIZED)
+    (asserts! (>= block-height (get session-date booking)) ERR_UNAUTHORIZED)
+    (asserts! (not (get completed booking)) ERR_SESSION_NOT_COMPLETED)
+    
+    (map-set bookings
+      { booking-id: booking-id }
+      (merge booking {
+        status: "completed",
+        completed: true
+      })
+    )
+    
+    (map-set trainers
+      { trainer-id: (get trainer-id booking) }
+      (merge trainer {
+        total-sessions: (+ (get total-sessions trainer) u1),
+        total-earnings: (+ (get total-earnings trainer) (get trainer-payment booking))
+      })
+    )
+    
+    (try! (as-contract (stx-transfer? (get trainer-payment booking) tx-sender (get trainer trainer))))
+    (ok true)
+  )
+)
+
