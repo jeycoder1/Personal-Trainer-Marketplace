@@ -211,3 +211,94 @@
   )
 )
 
+(define-public (rate-session (booking-id uint) (rating uint) (review (string-ascii 200)))
+  (let
+    (
+      (booking (unwrap! (map-get? bookings { booking-id: booking-id }) ERR_BOOKING_NOT_FOUND))
+      (trainer (unwrap! (map-get? trainers { trainer-id: (get trainer-id booking) }) ERR_TRAINER_NOT_FOUND))
+    )
+    (asserts! (is-eq tx-sender (get client booking)) ERR_UNAUTHORIZED)
+    (asserts! (get completed booking) ERR_SESSION_NOT_COMPLETED)
+    (asserts! (not (get rated booking)) ERR_ALREADY_RATED)
+    (asserts! (and (>= rating u1) (<= rating u5)) ERR_INVALID_RATING)
+    
+    (let
+      (
+        (current-rating-count (get rating-count trainer))
+        (current-total-rating (* (get average-rating trainer) current-rating-count))
+        (new-total-rating (+ current-total-rating rating))
+        (new-rating-count (+ current-rating-count u1))
+        (new-average-rating (/ new-total-rating new-rating-count))
+      )
+      (map-set session-ratings
+        { booking-id: booking-id }
+        {
+          rating: rating,
+          review: review,
+          rated-by: tx-sender,
+          rating-date: block-height
+        }
+      )
+      
+      (map-set bookings
+        { booking-id: booking-id }
+        (merge booking { rated: true })
+      )
+      
+      (map-set trainers
+        { trainer-id: (get trainer-id booking) }
+        (merge trainer {
+          average-rating: new-average-rating,
+          rating-count: new-rating-count
+        })
+      )
+      
+      (ok true)
+    )
+  )
+)
+
+(define-read-only (get-trainer (trainer-id uint))
+  (map-get? trainers { trainer-id: trainer-id })
+)
+
+(define-read-only (get-booking (booking-id uint))
+  (map-get? bookings { booking-id: booking-id })
+)
+
+(define-read-only (get-session-rating (booking-id uint))
+  (map-get? session-ratings { booking-id: booking-id })
+)
+
+(define-read-only (get-trainer-by-principal (trainer-principal principal))
+  (match (map-get? trainer-profiles { trainer: trainer-principal })
+    profile (map-get? trainers { trainer-id: (get trainer-id profile) })
+    none
+  )
+)
+
+(define-read-only (calculate-session-cost (trainer-id uint) (duration-hours uint))
+  (match (map-get? trainers { trainer-id: trainer-id })
+    trainer-data 
+      (let
+        (
+          (total-cost (* (get hourly-rate trainer-data) duration-hours))
+          (platform-fee (/ (* total-cost PLATFORM_FEE_PERCENT) u100))
+        )
+        (some { total-cost: total-cost, platform-fee: platform-fee, trainer-payment: (- total-cost platform-fee) })
+      )
+    none
+  )
+)
+
+(define-read-only (get-trainer-count)
+  (var-get trainer-counter)
+)
+
+(define-read-only (get-booking-count)
+  (var-get booking-counter)
+)
+
+(define-read-only (get-platform-revenue)
+  (var-get platform-revenue)
+)
